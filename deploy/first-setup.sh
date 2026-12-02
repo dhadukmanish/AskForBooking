@@ -83,8 +83,8 @@ fi
 say "6/6 Nightly backup cron"
 mkdir -p /opt/backups/askforbooking
 if ! crontab -l 2>/dev/null | grep -q askforbooking/deploy/backup.sh; then
-  (crontab -l 2>/dev/null; echo "15 2 * * * $APP_DIR/deploy/backup.sh >> /var/log/afb-backup.log 2>&1") | crontab -
-  echo "Backup cron added (02:15 daily)."
+  (crontab -l 2>/dev/null; echo "30 2 * * * $APP_DIR/deploy/backup.sh >> /var/log/afb-backup.log 2>&1") | crontab -
+  echo "Backup cron added (02:30 daily)."
 else
   echo "Backup cron already present."
 fi
