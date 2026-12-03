@@ -27,10 +27,10 @@ export default function Dashboard() {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="આ મહિનાની કમાણી" value={<Money v={d.monthEarned} />} sub={`${d.monthBookings} બુકિંગ`} />
-        <Stat label="બાકી લેણું" value={<Money v={d.outstanding} />} sub={`${d.outstandingParties} પાર્ટી`} tone={d.outstanding > 0 ? 'red' : undefined} />
-        <Stat label="આજે ચાલુ" value={`${d.todayCount} બુકિંગ`} />
-        <Link to="/bookings/new" className="card flex items-center justify-center gap-2 p-4 font-semibold text-brand-700 hover:bg-brand-50">
+        <Stat bg="green" label="આ મહિનાની કમાણી" value={<Money v={d.monthEarned} />} sub={`${d.monthBookings} બુકિંગ`} />
+        <Stat bg="red" label="બાકી લેણું" value={<Money v={d.outstanding} />} sub={`${d.outstandingParties} પાર્ટી`} tone={d.outstanding > 0 ? 'red' : undefined} />
+        <Stat bg="blue" label="આજે ચાલુ" value={`${d.todayCount} બુકિંગ`} />
+        <Link to="/bookings/new" className="card flex items-center justify-center gap-2 border border-[#DCDDF5] bg-[#F4F4FC] p-4 font-semibold text-brand-700 hover:bg-brand-50">
           <Plus className="h-5 w-5" /> નવું બુકિંગ
         </Link>
       </div>

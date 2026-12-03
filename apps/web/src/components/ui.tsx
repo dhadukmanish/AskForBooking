@@ -304,9 +304,17 @@ export function Combo<T>({
 }
 
 /** Stat tile. */
-export function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'red' | 'green' | 'amber' }) {
+/** Light tinted backgrounds for figure boxes (dark text stays readable). */
+const STAT_BG = {
+  green: 'bg-[#F1FAF1] border-[#CDE8CF]',
+  red: 'bg-[#FDF3F4] border-[#F4D0D3]',
+  blue: 'bg-[#EFF6FC] border-[#CFE4F7]',
+  purple: 'bg-[#F4F4FC] border-[#DCDDF5]',
+  amber: 'bg-[#FFF9EB] border-[#F5E2B0]',
+};
+export function Stat({ label, value, sub, tone, bg }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'red' | 'green' | 'amber'; bg?: keyof typeof STAT_BG }) {
   return (
-    <div className="card p-4">
+    <div className={cx('card p-4', bg && `border ${STAT_BG[bg]}`)}>
       <div className="text-xs font-medium text-slate-500">{label}</div>
       <div className={cx('mt-1 text-xl font-semibold tabular-nums sm:text-2xl', tone === 'red' ? 'text-[#B10E1C]' : tone === 'green' ? 'text-[#0E700E]' : tone === 'amber' ? 'text-[#8A3707]' : 'text-slate-900')}>{value}</div>
       {sub && <div className="mt-0.5 text-[11px] text-slate-500">{sub}</div>}
