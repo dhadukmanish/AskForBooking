@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { bookingTotal, daysBetween, fmtDate, money, todayIST } from '@afb/shared';
-import { api, errText } from '@/lib/api';
+import { api, errText, qs } from '@/lib/api';
 import { toast } from '@/lib/store';
 import { MODE_LABEL, STATUS_LABEL, UNIT_LABEL, useItems, useParties, type Booking, type BookingLine, type Item, type Party } from '@/lib/hooks';
 import { Combo, Field, Loading, Money, cx } from '@/components/ui';
@@ -94,6 +94,17 @@ export default function BookingForm() {
   }, [lines, f.fromDate, f.toDate, f.deliveryDate, f.status, id]);
 
   const party = parties.data?.find((p) => p.id === f.partyId);
+  const sugg = useQuery({
+    queryKey: ['booking-suggest', f.partyId],
+    queryFn: () => api.get<{ events: string[]; venues: string[]; last: { event: string; venue: string } | null }>(`/api/bookings/suggest${qs({ partyId: f.partyId || undefined })}`),
+  });
+  // New booking: party chosen → fill its last event / venue if the boxes are still empty.
+  useEffect(() => {
+    const last = sugg.data?.last;
+    if (id || !last) return;
+    setF((x) => ({ ...x, event: x.event || last.event, venue: x.venue || last.venue }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sugg.data?.last]);
   const submit = async () => {
     if (!f.partyId) return toast.error('પાર્ટી પસંદ કરો');
     if (!lines.length) return toast.error('ઓછામાં ઓછી એક આઇટમ ઉમેરો');
@@ -139,8 +150,8 @@ export default function BookingForm() {
           </Field>
         )}
         <div className="grid grid-cols-2 gap-2">
-          <Field label="પ્રસંગ"><input className="input" value={f.event} placeholder="લગ્ન, રિસેપ્શન…" onChange={(e) => setF({ ...f, event: e.target.value })} /></Field>
-          <Field label="સ્થળ"><input className="input" value={f.venue} onChange={(e) => setF({ ...f, venue: e.target.value })} /></Field>
+          <Field label="પ્રસંગ"><input className="input" list="dl-event" autoComplete="off" value={f.event} placeholder="લગ્ન, રિસેપ્શન…" onChange={(e) => setF({ ...f, event: e.target.value })} /></Field>
+          <Field label="સ્થળ"><input className="input" list="dl-venue" autoComplete="off" value={f.venue} onChange={(e) => setF({ ...f, venue: e.target.value })} /></Field>
         </div>
       </div>
 
@@ -226,6 +237,8 @@ export default function BookingForm() {
           {clashes.length ? 'તારીખ ખાલી નથી' : id ? 'સેવ કરો' : 'બુકિંગ સેવ કરો'}
         </button>
       </div>
+      <datalist id="dl-event">{(sugg.data?.events ?? []).map((v) => <option key={v} value={v} />)}</datalist>
+      <datalist id="dl-venue">{(sugg.data?.venues ?? []).map((v) => <option key={v} value={v} />)}</datalist>
       <PartyModal open={newParty !== null} value={{ name: newParty ?? '' }} onClose={() => setNewParty(null)} onSaved={(p) => setF((x) => ({ ...x, partyId: p.id }))} />
     </div>
   );

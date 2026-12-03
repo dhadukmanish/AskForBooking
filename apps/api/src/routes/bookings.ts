@@ -177,6 +177,24 @@ export default async function bookingRoutes(app: FastifyInstance) {
       return { ...r.b, partyName: r.partyName, partyMobile: r.partyMobile, items: lines.filter((l) => l.bookingId === r.b.id), paid: p, balance: Math.round((r.b.total - p) * 100) / 100 };
     });
   });
+  /** Earlier event / venue texts (most used first) + this party's last ones, for the form's autocomplete. */
+  app.get('/api/bookings/suggest', pre, async (req) => {
+    const { partyId } = parse(z.object({ partyId: z.string().uuid().optional() }), req.query);
+    const top = async (col: 'event' | 'venue') =>
+      [...(await db.execute<{ v: string }>(dsql`
+        SELECT ${dsql.raw(col)} AS v FROM bookings
+        WHERE tenant_id = ${T(req)} AND ${dsql.raw(col)} <> ''
+        GROUP BY 1 ORDER BY count(*) DESC, max(created_at) DESC LIMIT 50`))].map((r) => r.v);
+    const [last] = partyId
+      ? await db
+          .select({ event: schema.bookings.event, venue: schema.bookings.venue })
+          .from(schema.bookings)
+          .where(and(eq(schema.bookings.tenantId, T(req)), eq(schema.bookings.partyId, partyId)))
+          .orderBy(desc(schema.bookings.createdAt))
+          .limit(1)
+      : [];
+    return { events: await top('event'), venues: await top('venue'), last: last ?? null };
+  });
   app.get('/api/bookings/:id', pre, async (req) => loadBooking(T(req), idParam(req)));
 
   /** Dry run for the form: which lines do not fit. */

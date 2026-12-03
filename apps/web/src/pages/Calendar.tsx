@@ -20,12 +20,13 @@ const MONTHS = ['જાન્યુઆરી', 'ફેબ્રુઆરી', '�
 export default function Calendar() {
   const items = useItems();
   const [month, setMonth] = useState(todayIST().slice(0, 7));
-  const [itemId, setItemId] = useState('');
+  /** null = not chosen yet (pick the first item once); '' = બધા (all items). */
+  const [itemId, setItemId] = useState<string | null>(null);
   const [sel, setSel] = useState(todayIST());
   useEffect(() => {
-    if (!itemId && items.data?.length) setItemId(items.data.find((i) => i.kind !== 'project')?.id ?? '');
+    if (itemId === null && items.data) setItemId(items.data.find((i) => i.kind !== 'project')?.id ?? '');
   }, [items.data, itemId]);
-  const q = useQuery({ queryKey: ['calendar', month, itemId], queryFn: () => api.get<Cal>(`/api/calendar${qs({ month, itemId })}`) });
+  const q = useQuery({ queryKey: ['calendar', month, itemId], queryFn: () => api.get<Cal>(`/api/calendar${qs({ month, itemId: itemId || undefined })}`), enabled: itemId !== null });
 
   const d = q.data;
   const cells = useMemo(() => {
@@ -99,7 +100,7 @@ export default function Calendar() {
       <div className="card">
         <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
           <span className="text-sm font-bold">{fmtDate(sel)}{item && !isProject && ` · ${item.name}: ${d?.days.find((x) => x.date === sel)?.free ?? '-'} ખાલી`}</span>
-          <Link to={`/bookings/new${qs({ date: sel, item: itemId })}`} className="btn-primary btn-sm"><Plus className="h-3.5 w-3.5" /> બુકિંગ</Link>
+          <Link to={`/bookings/new${qs({ date: sel, item: itemId || undefined })}`} className="btn-primary btn-sm"><Plus className="h-3.5 w-3.5" /> બુકિંગ</Link>
         </div>
         {onDay(sel).length ? (
           onDay(sel).map((b) => (
