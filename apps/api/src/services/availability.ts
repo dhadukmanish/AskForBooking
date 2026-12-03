@@ -1,6 +1,20 @@
 import { and, eq, inArray, sql as dsql } from 'drizzle-orm';
 import { addDays, dateRange } from '@afb/shared';
 import { db, schema, type Tx } from '../db/client';
+import { getSetting, setSetting } from './settings';
+
+/** Off days (રજા): dates nothing can be booked. itemId empty = whole business. Kept in settings 'off-days'. */
+export interface OffDay { date: string; itemId?: string; note?: string }
+export async function getOffDays(tenantId: string, tx: Tx | typeof db = db): Promise<OffDay[]> {
+  return (await getSetting<{ days?: OffDay[] }>(tenantId, 'off-days', tx)).days ?? [];
+}
+export async function setOffDays(tenantId: string, days: OffDay[]) {
+  const cutoff = addDays(new Date().toISOString().slice(0, 10), -400);
+  const keep = days.filter((d) => d.date >= cutoff).sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-2000);
+  await setSetting(tenantId, 'off-days', { days: keep });
+  return keep;
+}
+const isOff = (off: OffDay[], date: string, itemId: string) => off.some((o) => o.date === date && (!o.itemId || o.itemId === itemId));
 
 type Item = typeof schema.items.$inferSelect;
 /** Statuses that hold stock. An enquiry never blocks a date. */
@@ -51,13 +65,15 @@ export async function projectLoad(tenantId: string, itemId: string, from: string
   return [...rows];
 }
 
-export interface DayAvail { date: string; free: number; slots?: { name: string; free: number }[] }
+export interface DayAvail { date: string; free: number; off?: boolean; slots?: { name: string; free: number }[] }
 
 /** Free qty per date for one item (day / slot kinds). */
 export async function availability(tenantId: string, item: Item, from: string, to: string): Promise<DayAvail[]> {
   const use = await usage(tenantId, from, to, [item.id]);
+  const off = await getOffDays(tenantId);
   const slots = (item.slots as { name: string }[]) ?? [];
   return dateRange(from, to).map((date) => {
+    if (isOff(off, date, item.id)) return { date, free: 0, off: true, ...(item.kind === 'slot' ? { slots: slots.map((s) => ({ name: s.name, free: 0 })) } : {}) };
     const today = use.filter((u) => u.date === date);
     if (item.kind === 'slot' && slots.length) {
       // A whole-day booking (slot '') takes every slot.
@@ -84,7 +100,7 @@ export async function projectAvailability(tenantId: string, item: Item, from: st
   return out;
 }
 
-export interface Clash { itemId: string; name: string; date: string; slot?: string; free: number; need: number }
+export interface Clash { itemId: string; name: string; date: string; slot?: string; free: number; need: number; off?: boolean }
 
 /** Lines that do not fit. Empty = OK. Enquiries are never checked. */
 export async function findClashes(
@@ -97,12 +113,17 @@ export async function findClashes(
   const items = await tx.select().from(schema.items).where(and(eq(schema.items.tenantId, tenantId), inArray(schema.items.id, itemIds)));
   const byId = new Map(items.map((i) => [i.id, i]));
   const use = await usage(tenantId, b.fromDate, b.toDate, itemIds, excludeBookingId, tx);
+  const off = await getOffDays(tenantId, tx);
   const out: Clash[] = [];
   for (const id of itemIds) {
     const item = byId.get(id);
     if (!item) continue;
     const lines = b.lines.filter((l) => l.itemId === id);
     if (item.kind === 'project') {
+      if (b.deliveryDate && isOff(off, b.deliveryDate, id)) {
+        out.push({ itemId: id, name: item.name, date: b.deliveryDate, free: 0, need: 1, off: true });
+        continue;
+      }
       if (!item.capacity || !b.deliveryDate) continue;
       const s = periodStart(b.deliveryDate, item.capacityPeriod);
       const load = await projectLoad(tenantId, id, s, periodEnd(s, item.capacityPeriod), excludeBookingId, tx);
@@ -111,6 +132,10 @@ export async function findClashes(
       continue;
     }
     for (const date of dateRange(b.fromDate, b.toDate)) {
+      if (isOff(off, date, id)) {
+        out.push({ itemId: id, name: item.name, date, free: 0, need: lines.reduce((a, l) => a + l.qty, 0), off: true });
+        continue;
+      }
       const today = use.filter((u) => u.itemId === id && u.date === date);
       if (item.kind === 'slot') {
         const whole = today.filter((u) => !u.slot).reduce((a, u) => a + u.used, 0);

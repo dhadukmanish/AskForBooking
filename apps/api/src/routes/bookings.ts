@@ -7,7 +7,7 @@ import { HttpError, badRequest, notFound } from '../lib/errors';
 import { parse } from '../lib/validate';
 import { like, logActivity } from '../lib/util';
 import { nextBookingNo } from '../services/settings';
-import { availability, findClashes, projectAvailability, usage } from '../services/availability';
+import { availability, findClashes, getOffDays, projectAvailability, setOffDays } from '../services/availability';
 import { enqueue } from '../services/whatsapp';
 import { STARTER_ITEMS } from '../services/starter';
 
@@ -218,7 +218,7 @@ export default async function bookingRoutes(app: FastifyInstance) {
         const clashes = await findClashes(tenantId, body, id, tx);
         if (clashes.length) {
           const c = clashes[0];
-          throw new HttpError(409, `${c.name}: ${fmtDate(c.date)}${c.slot ? ` (${c.slot})` : ''} — ફક્ત ${c.free} ખાલી, જોઈએ ${c.need}`, { clashes });
+          throw new HttpError(409, c.off ? `${fmtDate(c.date)} — રજા છે` : `${c.name}: ${fmtDate(c.date)}${c.slot ? ` (${c.slot})` : ''} — ફક્ત ${c.free} ખાલી, જોઈએ ${c.need}`, { clashes });
         }
       }
       const values = {
@@ -318,17 +318,18 @@ export default async function bookingRoutes(app: FastifyInstance) {
   });
 
   // ---------------- calendar & availability
-  /** Month view: bookings in the month + free qty per date for the chosen item. */
+  /** Calendar (month or week): bookings with their items, free qty per date for one item, and off days. */
   app.get('/api/calendar', pre, async (req) => {
-    const { month, itemId } = parse(z.object({ month: z.string().regex(/^\d{4}-\d{2}$/), itemId: z.string().uuid().optional() }), req.query);
-    const from = `${month}-01`;
-    const to = addDays(addMonths(from, 1), -1);
+    const q = parse(z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).optional(), from: isoQ.optional(), to: isoQ.optional(), itemId: z.string().uuid().optional() }), req.query);
+    const from = q.from ?? `${q.month ?? todayIST().slice(0, 7)}-01`;
+    const to = q.to ?? addDays(addMonths(from, 1), -1);
+    if (to < from || to > addDays(from, 62)) throw badRequest('Choose up to two months');
+    const itemId = q.itemId;
     const items = await db.select().from(schema.items).where(and(eq(schema.items.tenantId, T(req)), eq(schema.items.isActive, true)));
     const item = itemId ? items.find((i) => i.id === itemId) : undefined;
     const days = item && item.kind !== 'project' ? await availability(T(req), item, from, to) : [];
-    const used = item ? [] : await usage(T(req), from, to, items.filter((i) => i.kind !== 'project').map((i) => i.id));
-    const bookings = await db
-      .select({ id: schema.bookings.id, no: schema.bookings.bookingNo, fromDate: schema.bookings.fromDate, toDate: schema.bookings.toDate, status: schema.bookings.status, deliveryDate: schema.bookings.deliveryDate, partyName: schema.parties.name, total: schema.bookings.total })
+    const rows = await db
+      .select({ id: schema.bookings.id, no: schema.bookings.bookingNo, fromDate: schema.bookings.fromDate, toDate: schema.bookings.toDate, status: schema.bookings.status, deliveryDate: schema.bookings.deliveryDate, partyName: schema.parties.name, venue: schema.bookings.venue, event: schema.bookings.event, total: schema.bookings.total })
       .from(schema.bookings)
       .innerJoin(schema.parties, eq(schema.parties.id, schema.bookings.partyId))
       .where(
@@ -339,8 +340,30 @@ export default async function bookingRoutes(app: FastifyInstance) {
           itemId ? dsql`EXISTS (SELECT 1 FROM booking_lines bl WHERE bl.booking_id = ${schema.bookings.id} AND bl.item_id = ${itemId})` : undefined,
         ),
       )
-      .orderBy(asc(schema.bookings.fromDate));
-    return { from, to, item: item ?? null, days, used, bookings };
+      .orderBy(asc(schema.bookings.fromDate))
+      .limit(500);
+    const ids = rows.map((r) => r.id);
+    const lines = ids.length
+      ? await db
+          .select({ bookingId: schema.bookingLines.bookingId, itemId: schema.bookingLines.itemId, name: schema.items.name, color: schema.items.color, qty: schema.bookingLines.qty, slot: schema.bookingLines.slot })
+          .from(schema.bookingLines)
+          .innerJoin(schema.items, eq(schema.items.id, schema.bookingLines.itemId))
+          .where(inArray(schema.bookingLines.bookingId, ids))
+          .orderBy(asc(schema.bookingLines.sortOrder))
+      : [];
+    const bookings = rows.map((r) => ({ ...r, items: lines.filter((l) => l.bookingId === r.id).map(({ bookingId: _b, ...l }) => l) }));
+    const offDays = (await getOffDays(T(req))).filter((o) => o.date >= from && o.date <= to && (!o.itemId || !itemId || o.itemId === itemId));
+    return { from, to, item: item ?? null, days, bookings, offDays };
+  });
+
+  // ---------------- off days (રજા)
+  app.get('/api/off-days', pre, async (req) => getOffDays(T(req)));
+  /** Mark (off=true) or clear (off=false) whole-business off days. */
+  app.post('/api/off-days', pre, async (req) => {
+    const body = parse(z.object({ dates: z.array(isoQ).min(1).max(62), off: z.boolean(), note: z.string().trim().max(100).optional().default('') }), req.body);
+    const all = (await getOffDays(T(req))).filter((o) => o.itemId || !body.dates.includes(o.date));
+    if (body.off) all.push(...body.dates.map((date) => ({ date, note: body.note })));
+    return setOffDays(T(req), all);
   });
   /** Free dates / slots / project places for one item — used by the WhatsApp share screen. */
   app.get('/api/availability', pre, async (req) => {

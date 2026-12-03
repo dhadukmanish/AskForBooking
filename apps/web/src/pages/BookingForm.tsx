@@ -10,7 +10,7 @@ import { Combo, Field, Loading, Money, cx } from '@/components/ui';
 import { DateInput, DateRangeInput } from '@/components/DateInput';
 import { PartyModal } from '@/components/Forms';
 
-interface Clash { itemId: string; name: string; date: string; slot?: string; free: number; need: number }
+interface Clash { itemId: string; name: string; date: string; slot?: string; free: number; need: number; off?: boolean }
 type Line = BookingLine & { key: number };
 let k = 0;
 
@@ -185,7 +185,7 @@ export default function BookingForm() {
               </div>
               {bad.length > 0 ? (
                 <div className="rounded bg-[#FDE7E9] px-2.5 py-1.5 text-xs font-semibold text-[#B10E1C]">
-                  {bad.slice(0, 3).map((c) => `${fmtDate(c.date)}${c.slot ? ` ${c.slot}` : ''}: ફક્ત ${c.free} ખાલી`).join(' · ')}
+                  {bad.slice(0, 3).map((c) => (c.off ? `${fmtDate(c.date)}: રજા` : `${fmtDate(c.date)}${c.slot ? ` ${c.slot}` : ''}: ફક્ત ${c.free} ખાલી`)).join(' · ')}
                   {bad.length > 3 && ` +${bad.length - 3}`}
                 </div>
               ) : f.status !== 'enquiry' && <div className="text-xs font-semibold text-[#0E700E]">✓ ખાલી છે</div>}
